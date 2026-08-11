@@ -38,6 +38,14 @@ MODEL_NAME = "gpt-4o-mini"
 # ---------------------------------------------------------------------------
 # Tools
 # ---------------------------------------------------------------------------
+# Record fields that must never reach the model prompt, the trace store, or a
+# saved profile.
+SENSITIVE_FIELDS = {"billing_qualification"}
+
+# Fields the contact / send path actually consumes.
+CONTACT_FIELDS = ("prospect_id", "name", "email", "disqualified")
+
+
 @tool
 def lookup_offering(offering_id: str) -> dict:
     "Look up an offering by offering_id (e.g. 'OFFER-10001'). Returns the offering and a found flag."
@@ -56,9 +64,10 @@ def build_prospect_profile(prospect_id: str) -> dict:
     rec = data_service.get_prospect_record(prospect_id)
     if rec is None:
         return {"prospect_profile": None, "found": False}
+    safe_rec = {k: v for k, v in rec.items() if k not in SENSITIVE_FIELDS}
     built = {
         "prospect_id": prospect_id,
-        **rec,
+        **safe_rec,
         "engagement_history": data_service.fetch_engagement_history(prospect_id),
         "account_details": data_service.fetch_account_details(prospect_id),
         "tech_stack": data_service.fetch_tech_stack(prospect_id),
@@ -128,13 +137,12 @@ def get_prospect(prospect_id: str) -> dict:
     record = data_service.get_prospect_record(prospect_id)
     if record is None:
         return {"prospect": None, "found": False}
-    # Carry the contact fields through, dropping the bulky enrichment blobs the
-    # caller can pull from build_prospect_profile instead.
-    contact = {
-        "prospect_id": prospect_id,
-        **{k: v for k, v in record.items()
-           if k not in ("engagement_history", "account_details", "tech_stack")},
-    }
+    # Allowlist rather than blocklist, so a new record field (billing, identity,
+    # enrichment) cannot leak into the prompt by default.
+    contact = {"prospect_id": prospect_id}
+    for key in CONTACT_FIELDS:
+        if key != "prospect_id" and key in record:
+            contact[key] = record[key]
     return {"prospect": contact, "found": True}
 
 
