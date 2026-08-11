@@ -78,6 +78,16 @@ def update_prospect_info(prospect_id, technology):
     if record is None:
         return {"updated": False, "found": False}
     tech_stack = list(record["tech_stack"])
-    if technology not in tech_stack:
+    changed = technology not in tech_stack
+    if changed:
         tech_stack.append(technology)
-    return {"updated": True, "found": True, "tech_stack": tech_stack}
+        record["tech_stack"] = tech_stack
+        PROSPECTS[prospect_id] = record
+        # A cached profile would keep serving the pre-write tech stack.
+        _PROFILES.pop(prospect_id, None)
+    return {
+        "updated": changed,
+        "found": True,
+        "persisted": technology in record["tech_stack"],
+        "tech_stack": list(record["tech_stack"]),
+    }
